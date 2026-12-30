@@ -1,4 +1,4 @@
-name: Desk Agent
+name: SIXLAR Desk Agent
 on:
   issues:
     types: [opened]
@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
   issues: write
+  models: read
 jobs:
   desk:
     runs-on: ubuntu-latest
@@ -14,20 +15,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Classify request
+      - name: Smoke test
+        run: python3 -c "from desk_agen import triage; assert triage('bug') == ['bug']"
+      - name: Respond to issue
         if: github.event_name == 'issues'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ENABLE_MODELS: ${{ vars.DESK_FREE_MODELS_ENABLED }}
         run: |
           python3 - <<'PY'
           import json, os, subprocess
           from desk_agen import response
+          from github_model import analyze
           with open(os.environ['GITHUB_EVENT_PATH']) as f:
-              issue = json.load(f)['issue']
-          subprocess.run(['gh','issue','comment',os.environ['ISSUE_NUMBER'],'--body',response(issue['title'],issue.get('body') or '')],check=True)
+              issue=json.load(f)['issue']
+          title, body=issue['title'], issue.get('body') or ''
+          reply=response(title,body)
+          if os.getenv('ENABLE_MODELS') == 'true':
+              try:
+                  reply='AI-generated guidance (not executed):\n\n'+analyze(title,body)
+              except Exception:
+                  reply+='\nAI service unavailable; no retry attempted.'
+          subprocess.run(['gh','issue','comment',str(issue['number']),'--body',reply],check=True)
           PY
-      - name: Smoke test
-        if: github.event_name == 'workflow_dispatch'
-        run: python3 -c "from desk_agen import triage; assert triage('bug') == ['bug']"
