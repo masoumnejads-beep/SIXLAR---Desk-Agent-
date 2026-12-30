@@ -1,19 +1,33 @@
-name: Desk Agent intake
+name: Desk Agent
 on:
   issues:
     types: [opened]
+  workflow_dispatch:
 permissions:
-  issues: write
   contents: read
+  issues: write
 jobs:
-  intake:
+  desk:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
-      - name: Acknowledge request
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Classify request
+        if: github.event_name == 'issues'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --body 'Desk Agent has received your request. Automated intake is active; AI analysis and task execution are not yet configured. Please do not include passwords or private information.'
+          python3 - <<'PY'
+          import json, os, subprocess
+          from desk_agen import response
+          with open(os.environ['GITHUB_EVENT_PATH']) as f:
+              issue = json.load(f)['issue']
+          subprocess.run(['gh','issue','comment',os.environ['ISSUE_NUMBER'],'--body',response(issue['title'],issue.get('body') or '')],check=True)
+          PY
+      - name: Smoke test
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 -c "from desk_agen import triage; assert triage('bug') == ['bug']"
